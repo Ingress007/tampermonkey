@@ -52,7 +52,7 @@ dayjs.extend(dayjs_plugin_utc);
     const enableAria2Download = true; // Set to true to enable Aria2 RPC download
     const aria2RpcUrl = 'http://10.0.0.1:6800/jsonrpc'; // Aria2 RPC address
     const aria2RpcSecret = '88888888'; // Aria2 RPC secret token
-    const aria2DownloadPath = '/mnt/data_sda1/download/X'; // Default download directory
+    const aria2DownloadPath = '/mnt/sda1/download/X'; // Default download directory
 
     // === Filename generation function (User-editable) ===
     /**
@@ -175,7 +175,7 @@ dayjs.extend(dayjs_plugin_utc);
     /**
      * Add download task to Aria2
      */
-    const addToAria2 = async (url, filename, options = {}) => {
+    const addToAria2 = async (url, filename, userId, options = {}) => {
         // Check URL accessibility first
         const isAccessible = await checkUrlAccessibility(url);
         if (!isAccessible) {
@@ -193,9 +193,9 @@ dayjs.extend(dayjs_plugin_utc);
             ...options
         };
 
-        // Add download directory if configured
+        // Add download directory if configured (with userId subdirectory for categorization)
         if (aria2DownloadPath) {
-            aria2Options.dir = aria2DownloadPath;
+            aria2Options.dir = userId ? `${aria2DownloadPath}/${userId}` : aria2DownloadPath;
         }
 
         try {
@@ -954,7 +954,7 @@ dayjs.extend(dayjs_plugin_utc);
                 console.log(`\n[${idx + 1}/${allMediaURLs.length}] Processing: ${filename}`);
 
                 try {
-                    const gid = await addToAria2(url, filename);
+                    const gid = await addToAria2(url, filename, filenameElements.userId);
                     if (gid) {
                         downloadResults.push({ success: true, filename, gid });
                     } else {
