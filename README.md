@@ -84,8 +84,8 @@ PikPak网盘增强工具，支持推送文件夹到 Aria2。
 在 X 帖子评论区一键提取评论关键词，加入 X 屏蔽词（Muted words）。
 
 **主要功能：**
-- 每条评论右上角注入「提取并屏蔽关键词」按钮
-- 一键批量处理最近 10 条评论（右下角悬浮按钮，显示条数）
+- 每条评论右上角注入屏蔽按钮，位置在 **Grok 图标左侧**（Grok 懒加载完成后自动归位）
+- **第一条评论**内有内联批量按钮（图标 + 计数），一键处理最近 10 条评论
 - 中文分词 + 组合，优先级：**完整句 > 组合句 > 单个词**
 - 噪音容忍拼接：`加。微。信` / `加-微-信` / `加😀微😀信` → `加微信`
 - 内置垃圾词词典（微信、私信、代充、货源、裸聊…）
@@ -117,14 +117,20 @@ PikPak网盘增强工具，支持推送文件夹到 Aria2。
 ## 安装方法
 
 1. 安装浏览器扩展：[Tampermonkey](https://www.tampermonkey.net/)
-2. 点击脚本文件，Tampermonkey 会自动识别并安装
-3. 或从 [Greasy Fork](https://greasyfork.org/) 搜索安装
+2. 打开本仓库的 `.js` 文件，或把内容粘贴进 Tampermonkey 新建脚本，Tampermonkey 会自动识别并安装
+3. 两个 X 脚本的 `@updateURL` 已指向本仓库，推送到 `main` 后即可自动检查更新：
+
+   ```
+   https://raw.githubusercontent.com/Ingress007/tampermonkey/main/X-Media-Downloader.js
+   https://raw.githubusercontent.com/Ingress007/tampermonkey/main/X-Comment-MuteWords.js
+   ```
 
 ---
 
 ## 许可证
 
-- X-Media-Downloader: MIT
+- X-Media-Downloader: MIT（原 Twitter-Media-Downloader，原作者 Azuki）
+- X-Comment-MuteWords: MIT
 - bilibili-tools: AGPL License
 - X-Batch-Tools: MIT
 - pikpak-plus: MIT
