@@ -1,17 +1,12 @@
 // ==UserScript==
-// @name         X/Twitter メディア一括ダウンローダー（iPhone/Android 対応)
-// @name:en      One-Click X/Twitter Media Downloader (Android/iPhone support)
-// @name:zh-CN   X/Twitter 媒体批量下载器 (支持 iPhone/Android)
-// @name:zh-TW   X/Twitter 媒體批量下載器 (支援 iPhone/Android)
+// @name         X/Twitter 媒体下载
 // @version      1.4.5
-// @description  X/Twitterの画像や動画、GIFをワンクリックでダウンロードして、デフォルトの設定ではユーザーIDとポストIDで保存します。ダウンロードされるファイルの名前は任意に変更できます。iPhone/Androidでもzipを利用することで添付されたメディアをワンクリックでダウンロードすることができます。また、ダウンロード履歴をブックマークと同期します。さらに、オプションでX/Twitterのブックマーク機能を利用することでダウンロード履歴のオンライン同期が可能です。
-// @description:en  Download images, videos, and GIFs from X/Twitter with one click, and save them with user ID and post ID in default settings. You can customize the filenames of downloaded files. On Android/iPhone, all attached media can be downloaded at once via a ZIP archive. Download history is synced with bookmarks. Additionally, you can optionally synchronize your download history online using the X/Twitter bookmark feature.
-// @description:zh-CN 一键下载 X/Twitter 的图片、视频和 GIF，默认设置下以用户 ID 和帖子 ID 保存。您可以自定义下载文件的文件名。在 iPhone/Android 上，通过使用 ZIP 文件，您还可以一键下载附加的媒体。下载历史记录与书签同步。此外，可以选择利用 X/Twitter 的书签功能来实现在线同步下载历史记录。
-// @description:zh-TW 一鍵下載 X/Twitter 的圖片、影片和 GIF，預設設定下以使用者 ID 和貼文 ID 儲存。您可以自訂檔案的檔案名稱。在 iPhone/Android 上，透過使用 ZIP 檔案，您還可以一鍵下載附加的媒體。下載歷史記錄與書籤同步。此外，可以選擇利用 X/Twitter 的書籤功能來實現在線同步下載歷史記錄。
+// @description  一键下载 X/Twitter 的图片、视频和 GIF，默认以「用户ID-帖子ID」命名保存，支持自定义文件名。在 iPhone/Android 上可通过 ZIP 一键打包下载全部媒体，下载历史与书签同步，并支持通过 Aria2 RPC 自动推送下载。
+// @description:en  Download images, videos, and GIFs from X/Twitter with one click, saved as "userId-postId" by default with a customizable filename format. On iPhone/Android, all attached media can be downloaded at once as a ZIP archive. Download history is synced with bookmarks, and downloads can be pushed automatically through Aria2 RPC.
 // @require      https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.min.js
 // @require      https://cdn.jsdelivr.net/npm/dayjs@1.11.13/dayjs.min.js
 // @require      https://cdn.jsdelivr.net/npm/dayjs@1.11.13/plugin/utc.js
-// @author       Azuki
+// @author       ingress007
 // @license      MIT
 // @match        https://twitter.com/*
 // @match        https://x.com/*
@@ -23,10 +18,11 @@
 // @connect      video.twimg.com
 // @connect      10.0.0.1
 // @grant        GM_xmlhttpRequest
-// @namespace    https://greasyfork.org/users/1441951
-// @downloadURL https://update.greasyfork.org/scripts/528890/XTwitter%20%E3%83%A1%E3%83%87%E3%82%A3%E3%82%A2%E4%B8%80%E6%8B%AC%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%80%E3%83%BC%EF%BC%88iPhoneAndroid%20%E5%AF%BE%E5%BF%9C%29.user.js
-// @updateURL https://update.greasyfork.org/scripts/528890/XTwitter%20%E3%83%A1%E3%83%87%E3%82%A3%E3%82%A2%E4%B8%80%E6%8B%AC%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%80%E3%83%BC%EF%BC%88iPhoneAndroid%20%E5%AF%BE%E5%BF%9C%29.meta.js
+// @namespace    https://github.com/Ingress007/tampermonkey
+// @downloadURL  https://raw.githubusercontent.com/Ingress007/tampermonkey/main/X-Media-Downloader.js
+// @updateURL    https://raw.githubusercontent.com/Ingress007/tampermonkey/main/X-Media-Downloader.js
 // ==/UserScript==
+// Fork of "X/Twitter メディア一括ダウンローダー" by Azuki (MIT); maintained by ingress007.
 /*jshint esversion: 11 */
 
 dayjs.extend(dayjs_plugin_utc);

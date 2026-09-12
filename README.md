@@ -4,7 +4,7 @@
 
 ## 脚本列表
 
-### 1. X/Twitter 媒体批量下载器 (Twitter-Media-Downloader.js)
+### 1. X/Twitter 媒体批量下载器 (X-Media-Downloader.js)
 
 一键下载 X/Twitter 的图片、视频和 GIF，支持 iPhone/Android。
 
@@ -79,6 +79,25 @@ PikPak网盘增强工具，支持推送文件夹到 Aria2。
 
 ---
 
+### 5. X 评论关键词屏蔽助手 (X-Comment-MuteWords.js)
+
+在 X 帖子评论区一键提取评论关键词，加入 X 屏蔽词（Muted words）。
+
+**主要功能：**
+- 每条评论右上角注入「提取并屏蔽关键词」按钮
+- 一键批量处理最近 10 条评论（右下角悬浮按钮，显示条数）
+- 中文分词 + 组合，优先级：**完整句 > 组合句 > 单个词**
+- 噪音容忍拼接：`加。微。信` / `加-微-信` / `加😀微😀信` → `加微信`
+- 内置垃圾词词典（微信、私信、代充、货源、裸聊…）
+- 自动识别并跳过「翻译来自 XXX」的机翻评论
+- 已屏蔽词自动去重（5 分钟缓存），内置 30 次/窗口限流保护
+
+**适用站点：** `https://x.com/*` `https://twitter.com/*`
+
+> 注：X 的屏蔽词只提供网页端私有接口（`/i/api/1.1/mutes/keywords/create.json`），且强制要求 `x-client-transaction-id` 反爬头；脚本内已实现该头的生成器（不含外部依赖）。
+
+---
+
 ## Aria2 配置说明
 
 多个脚本支持 Aria2 RPC 下载，通用配置：
@@ -105,7 +124,7 @@ PikPak网盘增强工具，支持推送文件夹到 Aria2。
 
 ## 许可证
 
-- Twitter-Media-Downloader: MIT
+- X-Media-Downloader: MIT
 - bilibili-tools: AGPL License
 - X-Batch-Tools: MIT
 - pikpak-plus: MIT
