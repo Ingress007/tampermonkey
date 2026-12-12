@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         X/Twitter 媒体下载
-// @version      1.4.5
+// @version      1.4.6
 // @description  一键下载 X/Twitter 的图片、视频和 GIF，默认以「用户ID-帖子ID」命名保存，支持自定义文件名。在 iPhone/Android 上可通过 ZIP 一键打包下载全部媒体，下载历史与书签同步，并支持通过 Aria2 RPC 自动推送下载。
 // @description:en  Download images, videos, and GIFs from X/Twitter with one click, saved as "userId-postId" by default with a customizable filename format. On iPhone/Android, all attached media can be downloaded at once as a ZIP archive. Download history is synced with bookmarks, and downloads can be pushed automatically through Aria2 RPC.
 // @require      https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.min.js
@@ -48,7 +48,7 @@ dayjs.extend(dayjs_plugin_utc);
     const enableAria2Download = true; // Set to true to enable Aria2 RPC download
     const aria2RpcUrl = 'http://10.0.0.1:6800/jsonrpc'; // Aria2 RPC address
     const aria2RpcSecret = '88888888'; // Aria2 RPC secret token
-    const aria2DownloadPath = '/mnt/sda1/download/X'; // Default download directory
+    const aria2DownloadPath = '/mnt/data_sda1/Downloads/X'; // Default download directory
 
     // === Filename generation function (User-editable) ===
     /**
@@ -410,11 +410,25 @@ dayjs.extend(dayjs_plugin_utc);
     };
 
     const getCurrentLanguage = () => document.documentElement.lang || 'en';
-    const getMainTweetUrl = (cell) => {
-        let timeEl = cell.querySelector('article[data-testid="tweet"] a[href*="/status/"][role="link"] time');
-        if (timeEl && timeEl.parentElement) return timeEl.parentElement.href;
-        return cell.querySelector('article[data-testid="tweet"] a[href*="/status/"]')?.href || "";
+    const tweetSelector = 'article[data-testid="tweet"], [role="article"][data-href*="/status/"], [data-navigation-stop] > article:not([role])';
+    const tweetUrlPattern = /^https?:\/\/(?:twitter\.com|x\.com)\/([\w]+)\/status\/(\d{1,20})(?:[/?#]|$)/;
+    const getTweetContent = tweet => tweet.querySelector(':scope > article[role="none"]') || tweet;
+    const getMainTweetUrl = (tweet) => {
+        if (tweet.dataset.href) return new URL(tweet.dataset.href, location.href).href;
+        const timeLink = tweet.querySelector('a[href*="/status/"] time')?.closest('a');
+        if (timeLink) return timeLink.href;
+        return Array.from(tweet.querySelectorAll('a[href*="/status/"]')).find(link =>
+            link.closest('article') === tweet && /^\/[\w]+\/status\/\d+\/?$/.test(link.pathname)
+        )?.href || '';
     };
+    const getActionGroup = tweet =>
+        tweet.querySelector('button[data-engagement-action="share"]')?.closest('[role="group"]') ||
+        tweet.querySelector('[data-testid="reply"]')?.closest('[role="group"]') ||
+        tweet.querySelector('div[role="group"]:last-of-type, ul.tweet-actions, ul.tweet-detail-actions');
+    const getBookmarkButton = group => group?.querySelector(
+        'button[data-testid="bookmark"], button[data-testid="removeBookmark"], [data-engagement-action="bookmark"] button'
+    );
+    const isBookmarked = button => button?.dataset.testid === 'removeBookmark' || button?.getAttribute('aria-pressed') === 'true';
     const getCookie = (name) => {
         const cookies = Object.fromEntries(document.cookie.split(';').filter(n => n.includes('=')).map(n => n.split('=').map(decodeURIComponent).map(s => s.trim())));
         return name ? cookies[name] : cookies;
@@ -556,13 +570,9 @@ dayjs.extend(dayjs_plugin_utc);
 
     const twdlcss = `
     span[id^="ezoic-pub-ad-placeholder-"], .ez-sidebar-wall, span[data-ez-ph-id], .ez-sidebar-wall-ad, .ez-sidebar-wall {display:none !important}
-    .tmd-down {margin-left: 2px !important; order: 99; justify-content: inherit; display: inline-grid; transform: rotate(0deg) scale(1) translate3d(0px, 0px, 0px);}
-    .tmd-down:hover > div > div > div > div {color: rgba(29, 161, 242, 1.0);}
-    .tmd-down:hover > div > div > div > div > div {background-color: rgba(29, 161, 242, 0.1);}
-    .tmd-down:active > div > div > div > div > div {background-color: rgba(29, 161, 242, 0.2);}
-    .tmd-down:hover svg {color: rgba(29, 161, 242, 1.0);}
-    .tmd-down:hover div:first-child:not(:last-child) {background-color: rgba(29, 161, 242, 0.1);}
-    .tmd-down:active div:first-child:not(:last-child) {background-color: rgba(29, 161, 242, 0.2);}
+    .tmd-down {display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; border: 0; border-radius: 50%; padding: 0; background: transparent; color: var(--x-text-secondary, inherit); cursor: pointer;}
+    .tmd-down:hover {color: #1d9bf0; background-color: rgba(29, 155, 240, 0.1);}
+    .tmd-down:active {background-color: rgba(29, 155, 240, 0.2);}
     .tmd-down g {display: none;}
     .tmd-down.download g.download, .tmd-down.loading g.loading, .tmd-down.failed g.failed, .tmd-down.completed g.completed {display: unset;}
     .tmd-down.loading svg g.loading {animation: spin 1s linear infinite !important; transform-box: fill-box; transform-origin: center;}
@@ -593,77 +603,59 @@ dayjs.extend(dayjs_plugin_utc);
         if (css) btn.classList.add(css);
     };
 
-    const getValidMediaElements = (cell) => {
-        let validImages = [], validVideos = [], validGifs = [];
+    const getValidMediaElements = (tweet) => {
+        const content = getTweetContent(tweet);
+        const images = [], videos = [], gifs = new Set();
+        const previewSelector = '[data-testid="previewInterstitial"], [data-testid="videoPlayer"], [role="group"][data-press-control]';
 
-        validImages = Array.from(cell.querySelectorAll("img[src^='https://pbs.twimg.com/media/']"))
-            .filter(img => (
-                !img.closest("div[tabindex='0'][role='link']") &&
-                !img.closest("div[data-testid='previewInterstitial']")
-            ));
+        for (const media of content.querySelectorAll('img[src], video')) {
+            if (media.closest('article, [role="article"]') !== content || media.closest('div[tabindex="0"][role="link"]')) continue;
 
-        const videoCandidates_videoTag = Array.from(cell.querySelectorAll("video"));
-        videoCandidates_videoTag.forEach(video => {
-            if (video.closest("div[tabindex='0'][role='link']")) return;
-            if (!video.closest("div[data-testid='videoPlayer']")) return;
-            if (video.src?.startsWith("https://video.twimg.com/tweet_video")) {
-                validGifs.push(video);
-            } else if (video.poster?.includes("/ext_tw_video_thumb/") || video.poster?.includes("/amplify_tw_video_thumb/") || video.poster?.includes("/amplify_video_thumb/") || video.poster?.includes("/media/")) {
-                validVideos.push(video);
+            const isVideo = media.tagName === 'VIDEO';
+            const src = (isVideo && media.currentSrc) || media.src;
+            const poster = isVideo ? media.poster : src;
+            const gifThumb = poster?.match(/^https:\/\/pbs\.twimg\.com\/tweet_video_thumb\/([^/.?]+)(?:[.?]|$)/);
+            const isVideoPreview = media.closest(previewSelector);
+
+            if (isVideo && src.startsWith('https://video.twimg.com/tweet_video/')) {
+                gifs.add(src);
+            } else if (gifThumb && (isVideo || isVideoPreview)) {
+                gifs.add(`https://video.twimg.com/tweet_video/${gifThumb[1]}.mp4`);
+            } else if (isVideo || (isVideoPreview && /^https:\/\/pbs\.twimg\.com\/(?:ext_tw_video_thumb|amplify_(?:tw_)?video_thumb|media)\//.test(poster))) {
+                videos.push(media);
+            } else if (!isVideoPreview && src.startsWith('https://pbs.twimg.com/media/')) {
+                images.push(media);
             }
-        });
-
-        const videoCandidates_imgTag = Array.from(cell.querySelectorAll("img[src]"));
-        videoCandidates_imgTag.forEach(img => {
-            if (img.closest("div[tabindex='0'][role='link']")) return;
-            if (!img.closest("div[data-testid='previewInterstitial']")) return;
-            if (img.src.startsWith("https://pbs.twimg.com/tweet_video_thumb/")) {
-                validGifs.push(img);
-            } else if (img.src.includes("/ext_tw_video_thumb/") || img.src.includes("/amplify_tw_video_thumb/") || img.src.includes("/amplify_video_thumb/") || img.src.includes("/media/")) {
-                validVideos.push(img);
-            }
-        });
-        return { images: validImages, videos: validVideos, gifs: validGifs };
+        }
+        return { images, videos, gifURLs: [...gifs] };
     };
 
     const getTweetFilenameElements = (url, cell) => {
-        const match = url.match(/^https?:\/\/(?:twitter\.com|x\.com)\/([^\/]+)\/status\/(\d+)/);
+        const match = url.match(tweetUrlPattern);
         if (!match) return null;
 
-        const userNameContainer = cell.querySelector("div[data-testid='User-Name'] div[dir='ltr'] span");
-        const postTimeElement = cell.querySelector("article[data-testid='tweet'] a[href*='/status/'][role='link'] time");
-
-        let userName = 'unknown';
-        if (userNameContainer) {
-            userName = '';
-            userNameContainer.querySelectorAll('*').forEach(el => {
-                userName += el.nodeName === 'IMG' ? el.alt : (el.nodeName === 'SPAN' ? el.textContent : '');
-            });
-            userName = userName.trim();
-        }
+        const [, userId, postId] = match;
+        const userNameContainer = cell.querySelector('[data-testid="User-Name"] div[dir="ltr"] span, [id$="-author"] a');
+        const userName = userNameContainer
+            ? Array.from(userNameContainer.childNodes, node => node.tagName === 'IMG' ? node.alt : node.textContent).join('').trim()
+            : '';
+        const postTimeElement = cell.querySelector('a[href*="/status/"] time');
+        // The new timeline prints a relative time without a <time> element. Snowflake IDs encode the creation time.
+        const snowflakeTime = new Date(Number((BigInt(postId) >> 22n) + 1288834974657n));
 
         return {
-            userId: match[1],
+            userId,
             userName: userName || 'unknown',
-            postId: match[2],
-            postTime: postTimeElement?.getAttribute('datetime') || 'unknown'
+            postId,
+            postTime: postTimeElement?.getAttribute('datetime') || (postId.length >= 15 ? snowflakeTime.toISOString() : 'unknown')
         };
     };
 
     const getMediaURLs = async (cell, filenameElements) => {
         const mediaElems = getValidMediaElements(cell);
         const imageURLs = mediaElems.images.map(img => img.src.includes("name=") ? img.src.replace(/name=.*/ig, 'name=4096x4096') : img.src);
-        let gifURLs = mediaElems.gifs.map(gif => gif.src);
+        const { gifURLs } = mediaElems;
         let videoURLs = [];
-
-        gifURLs = gifURLs.map(gifURL => {
-            if (gifURL.startsWith("https://pbs.twimg.com/tweet_video_thumb/")) {
-                const gifIdBaseUrl = gifURL.split('?')[0];
-                const gifId = gifIdBaseUrl.split('/').pop();
-                return `https://video.twimg.com/tweet_video/${gifId}.mp4`;
-            }
-            return gifURL;
-        });
 
         if (mediaElems.videos.length > 0) {
             const tweet_res = await fetchTweetDetailWithGraphQL(filenameElements.postId);
@@ -728,36 +720,29 @@ dayjs.extend(dayjs_plugin_utc);
 
     const clickBookmarkButton = (cell) => {
         if (!enableDownloadHistorykSync) return;
-        const btn_group = cell.querySelector('div[role="group"]:last-of-type, ul.tweet-actions, ul.tweet-detail-actions');
-        if (btn_group) {
-            const bookmarkButton = btn_group.querySelector('button[data-testid="bookmark"]');
-            if (bookmarkButton) bookmarkButton.click();
-        }
+        const button = getBookmarkButton(getActionGroup(cell));
+        if (button && !isBookmarked(button)) button.click();
     };
 
     const waitForBookmarkStateChange = (cell) => {
         return new Promise(resolve => {
-            if (!enableDownloadHistorykSync && !isAppleMobile) {
+            if (!enableDownloadHistorykSync || !isAppleMobile) {
                 resolve();
                 return;
             }
-            const btn_group = cell.querySelector('div[role="group"]:last-of-type, ul.tweet-actions, ul.tweet-detail-actions');
-            const bookmarkButton = btn_group ? btn_group.querySelector('button[data-testid="bookmark"]') : null;
-            if (!bookmarkButton) {
+            const group = getActionGroup(cell);
+            const button = getBookmarkButton(group);
+            if (!button || isBookmarked(button)) {
                 resolve();
                 return;
             }
-            const observer = new MutationObserver(mutations => {
-                for (const mutation of mutations) {
-                    if (mutation.type === 'attributes' && mutation.attributeName === 'data-testid') {
-                        if (bookmarkButton.dataset.testid === 'removeBookmark') {
-                            observer.disconnect();
-                            setTimeout(() => resolve(), 500);
-                        }
-                    }
+            const observer = new MutationObserver(() => {
+                if (isBookmarked(getBookmarkButton(group))) {
+                    observer.disconnect();
+                    setTimeout(resolve, 500);
                 }
             });
-            observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+            observer.observe(group, { childList: true, subtree: true, attributeFilter: ['data-testid', 'aria-pressed'] });
         });
     };
 
@@ -1042,46 +1027,32 @@ dayjs.extend(dayjs_plugin_utc);
         }
     };
 
-    const createDownloadButton = async (cell) => {
-        let btn_group = cell.querySelector('div[role="group"]:last-of-type, ul.tweet-actions, ul.tweet-detail-actions');
-        if (!btn_group) return;
-        let btn_share = Array.from(btn_group.querySelectorAll(':scope>div>div, li.tweet-action-item>a, li.tweet-detail-action-item>a')).pop().parentNode;
-        if (!btn_share) return;
-
-        let btn_bookmark = btn_share.previousElementSibling;
-        let isBookmarked = false;
-        if (enableDownloadHistorykSync) {
-            if (btn_bookmark) {
-                const bookmarkButtonTestId = btn_bookmark.querySelector('button[data-testid="bookmark"], button[data-testid="removeBookmark"]')?.dataset.testid;
-                isBookmarked = bookmarkButtonTestId === 'removeBookmark';
-            }
-        }
-
-        let btn_down = btn_share.cloneNode(true);
-        btn_down.classList.add('tmd-down', 'download');
-        const btnElem = btn_down.querySelector('button');
-        if (btnElem) btnElem.removeAttribute('disabled');
+    const createDownloadButton = (cell, group, postId) => {
+        const btn_down = document.createElement('button');
+        btn_down.type = 'button';
+        btn_down.className = 'tmd-down download';
+        btn_down.dataset.tmdPostId = postId;
         const lang = getCurrentLanguage();
-        if (btn_down.querySelector('button')) btn_down.querySelector('button').title = lang === 'ja' ? '画像と動画をダウンロード' : 'Download images and videos';
+        const label = lang.startsWith('zh') ? '下载图片和视频' : lang === 'ja' ? '画像と動画をダウンロード' : 'Download images and videos';
+        btn_down.title = label;
+        btn_down.setAttribute('aria-label', label);
 
-        btn_down.querySelector('svg').innerHTML = `
+        btn_down.innerHTML = `<svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true">
             <g class="download"><path d="M12 16 17.7 10.3 16.29 8.88 13 12.18 V2.59 h-2 v9.59 L7.7 8.88 6.29 10.3 Z M21 15l-.02 3.51c0 1.38-1.12 2.49-2.5 2.49H5.5C4.11 21 3 19.88 3 18.5V15h2v3.5c0 .28.22.5.5.5h12.98c.28 0 .5-.22.5-.5L19 15h2z" fill="currentColor" stroke="currentColor" stroke-width="0.20" stroke-linecap="round" /></g>
             <g class="loading"><circle cx="12" cy="12" r="10" fill="none" stroke="#1DA1F2" stroke-width="4" opacity="0.4" /><path d="M12,2 a10,10 0 0 1 10,10" fill="none" stroke="#1DA1F2" stroke-width="4" stroke-linecap="round" /></g>
             <g class="failed"><circle cx="12" cy="12" r="11" fill="#f33" stroke="currentColor" stroke-width="2" opacity="0.8" /><path d="M14,5 a1,1 0 0 0 -4,0 l0.5,9.5 a1.5,1.5 0 0 0 3,0 z M12,17 a2,2 0 0 0 0,4 a2,2 0 0 0 0,-4" fill="#fff" stroke="none" /></g>
             <g class="completed"><path d="M21 15l-.02 3.51c0 1.38-1.12 2.49-2.5 2.49H5.5C4.11 21 3 19.88 3 18.5V15h2v3.5c0 .28.22.5.5.5h12.98c.28 0 .5-.22.5-.5L19 15h2z M 7 10 l 3 4 q 1 1 2 0 l 8 -11 l -1.65 -1.2 l -7.35 10.1063 l -2.355 -3.14" fill="rgba(29, 161, 242, 1)" stroke="#1DA1F2" stroke-width="0.20" stroke-linecap="round" /></g>
-        `;
+        </svg>`;
 
-        const filenameElements = getTweetFilenameElements(getMainTweetUrl(cell), cell);
-        if (filenameElements) {
-            if (downloadedPostsCache.has(filenameElements.postId)) {
-                status(btn_down, 'completed');
-            } else if (enableDownloadHistorykSync && isBookmarked) {
-                status(btn_down, 'completed');
-                markPostAsDownloadedIndexedDB(filenameElements.postId);
-            }
+        if (downloadedPostsCache.has(postId)) {
+            status(btn_down, 'completed');
+        } else if (enableDownloadHistorykSync && isBookmarked(getBookmarkButton(group))) {
+            status(btn_down, 'completed');
+            markPostAsDownloadedIndexedDB(postId);
         }
 
-        btn_down.onclick = async () => {
+        btn_down.onclick = async (event) => {
+            event.stopPropagation();
             if (btn_down.classList.contains('loading')) return;
             let buttonStateBeforeClick = btn_down.classList.contains('completed') ? 'completed' : 'download';
             status(btn_down, 'loading');
@@ -1105,37 +1076,67 @@ dayjs.extend(dayjs_plugin_utc);
                 }
             }
 
-            const bookmarkPromise = waitForBookmarkStateChange(cell);
-
-            const mediaData = await getMediaURLs(cell, filenameElements);
+            let mediaData;
+            try {
+                mediaData = await getMediaURLs(cell, filenameElements);
+            } catch (error) {
+                console.error('[X Media Downloader] Failed to resolve media URLs:', error);
+                status(btn_down, 'failed');
+                setTimeout(() => status(btn_down, buttonStateBeforeClick), 3000);
+                return;
+            }
             const mediaUrls = [...mediaData.imageURLs, ...mediaData.gifURLs, ...mediaData.videoURLs];
             if (mediaUrls.length === 0) {
                 alert(getNoImageMessage());
                 status(btn_down, 'download');
                 return;
             }
+            const bookmarkPromise = waitForBookmarkStateChange(cell);
             downloadMedia(mediaData.imageURLs, mediaData.gifURLs, mediaData.videoURLs, filenameElements, btn_down, mediaUrls, cell, bookmarkPromise);
         };
-        if (btn_group) btn_group.insertBefore(btn_down, btn_share.nextSibling);
+
+        const shareButton = group.querySelector('button[data-engagement-action="share"]');
+        if (shareButton) {
+            shareButton.after(btn_down);
+        } else if (group.tagName === 'UL') {
+            const item = document.createElement('li');
+            item.className = group.lastElementChild?.className || '';
+            item.append(btn_down);
+            group.append(item);
+        } else {
+            group.append(btn_down);
+        }
     };
 
     const processArticles = () => {
-        const cells = document.querySelectorAll('[data-testid="cellInnerDiv"]');
-        cells.forEach(cell => {
-            const mainTweet = cell.querySelector('article[data-testid="tweet"]');
-            if (!mainTweet) return;
-            const tweetUrl = getMainTweetUrl(cell);
-            if (!getTweetFilenameElements(tweetUrl, cell)) return;
-            const mediaElems = getValidMediaElements(cell);
-            const mediaCount = mediaElems.images.length + mediaElems.videos.length + mediaElems.gifs.length;
-            if (!cell.querySelector('.tmd-down') && mediaCount > 0) createDownloadButton(cell);
+        document.querySelectorAll(tweetSelector).forEach(tweet => {
+            const postId = getMainTweetUrl(tweet).match(tweetUrlPattern)?.[2];
+            const group = getActionGroup(tweet);
+            if (!postId || !group) return;
+
+            const existingButton = group.querySelector('.tmd-down');
+            if (existingButton?.dataset.tmdPostId === postId) return;
+            if (existingButton) {
+                (existingButton.closest('li') && group.tagName === 'UL' ? existingButton.parentElement : existingButton).remove();
+            }
+
+            const { images, videos, gifURLs } = getValidMediaElements(tweet);
+            if (images.length || videos.length || gifURLs.length) createDownloadButton(tweet, group, postId);
         });
     };
 
-    const observer = new MutationObserver(processArticles);
-    observer.observe(document.body, { childList: true, subtree: true });
-    window.addEventListener('load', processArticles);
-    window.addEventListener('popstate', processArticles);
-    window.addEventListener('hashchange', processArticles);
+    let scanFrame = null;
+    const scheduleScan = () => {
+        if (scanFrame !== null) return;
+        scanFrame = requestAnimationFrame(() => {
+            scanFrame = null;
+            processArticles();
+        });
+    };
+    const observer = new MutationObserver(scheduleScan);
+    observer.observe(document.body, { childList: true, subtree: true, attributeFilter: ['src', 'poster', 'href', 'data-href', 'data-testid', 'data-engagement-action'] });
+    window.addEventListener('popstate', scheduleScan);
+    window.addEventListener('hashchange', scheduleScan);
+    processArticles();
 
 })();
