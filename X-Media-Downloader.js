@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         X/Twitter 媒体下载
-// @version      1.4.6
+// @version      1.4.7
 // @description  一键下载 X/Twitter 的图片、视频和 GIF，默认以「用户ID-帖子ID」命名保存，支持自定义文件名。在 iPhone/Android 上可通过 ZIP 一键打包下载全部媒体，下载历史与书签同步，并支持通过 Aria2 RPC 自动推送下载。
 // @description:en  Download images, videos, and GIFs from X/Twitter with one click, saved as "userId-postId" by default with a customizable filename format. On iPhone/Android, all attached media can be downloaded at once as a ZIP archive. Download history is synced with bookmarks, and downloads can be pushed automatically through Aria2 RPC.
 // @require      https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.min.js
@@ -412,7 +412,6 @@ dayjs.extend(dayjs_plugin_utc);
     const getCurrentLanguage = () => document.documentElement.lang || 'en';
     const tweetSelector = 'article[data-testid="tweet"], [role="article"][data-href*="/status/"], [data-navigation-stop] > article:not([role])';
     const tweetUrlPattern = /^https?:\/\/(?:twitter\.com|x\.com)\/([\w]+)\/status\/(\d{1,20})(?:[/?#]|$)/;
-    const getTweetContent = tweet => tweet.querySelector(':scope > article[role="none"]') || tweet;
     const getMainTweetUrl = (tweet) => {
         if (tweet.dataset.href) return new URL(tweet.dataset.href, location.href).href;
         const timeLink = tweet.querySelector('a[href*="/status/"] time')?.closest('a');
@@ -421,10 +420,15 @@ dayjs.extend(dayjs_plugin_utc);
             link.closest('article') === tweet && /^\/[\w]+\/status\/\d+\/?$/.test(link.pathname)
         )?.href || '';
     };
-    const getActionGroup = tweet =>
-        tweet.querySelector('button[data-engagement-action="share"]')?.closest('[role="group"]') ||
-        tweet.querySelector('[data-testid="reply"]')?.closest('[role="group"]') ||
-        tweet.querySelector('div[role="group"]:last-of-type, ul.tweet-actions, ul.tweet-detail-actions');
+    const getActionGroup = tweet => {
+        const countsId = tweet.getAttribute('aria-labelledby')?.split(/\s+/).find(id => id.endsWith('-counts'));
+        const counts = countsId ? document.getElementById(countsId) : null;
+        if (counts?.matches('[role="group"]') && tweet.contains(counts)) return counts;
+
+        return tweet.querySelector('button[data-engagement-action="share"]')?.closest('[role="group"]') ||
+            tweet.querySelector('[data-testid="reply"]')?.closest('[role="group"]') ||
+            tweet.querySelector('div[role="group"]:last-of-type, ul.tweet-actions, ul.tweet-detail-actions');
+    };
     const getBookmarkButton = group => group?.querySelector(
         'button[data-testid="bookmark"], button[data-testid="removeBookmark"], [data-engagement-action="bookmark"] button'
     );
@@ -603,13 +607,16 @@ dayjs.extend(dayjs_plugin_utc);
         if (css) btn.classList.add(css);
     };
 
-    const getValidMediaElements = (tweet) => {
-        const content = getTweetContent(tweet);
+    const getValidMediaElements = (tweet, group) => {
+        const articleSelector = 'article, [role="article"]';
+        // X can wrap the post in an extra article. The action bar sits inside the actual post.
+        const actionArticle = group?.closest(articleSelector);
+        const content = actionArticle && tweet.contains(actionArticle) ? actionArticle : tweet;
         const images = [], videos = [], gifs = new Set();
         const previewSelector = '[data-testid="previewInterstitial"], [data-testid="videoPlayer"], [role="group"][data-press-control]';
 
         for (const media of content.querySelectorAll('img[src], video')) {
-            if (media.closest('article, [role="article"]') !== content || media.closest('div[tabindex="0"][role="link"]')) continue;
+            if (media.closest(articleSelector) !== content || media.closest('div[tabindex="0"][role="link"]')) continue;
 
             const isVideo = media.tagName === 'VIDEO';
             const src = (isVideo && media.currentSrc) || media.src;
@@ -652,7 +659,7 @@ dayjs.extend(dayjs_plugin_utc);
     };
 
     const getMediaURLs = async (cell, filenameElements) => {
-        const mediaElems = getValidMediaElements(cell);
+        const mediaElems = getValidMediaElements(cell, getActionGroup(cell));
         const imageURLs = mediaElems.images.map(img => img.src.includes("name=") ? img.src.replace(/name=.*/ig, 'name=4096x4096') : img.src);
         const { gifURLs } = mediaElems;
         let videoURLs = [];
@@ -1120,7 +1127,7 @@ dayjs.extend(dayjs_plugin_utc);
                 (existingButton.closest('li') && group.tagName === 'UL' ? existingButton.parentElement : existingButton).remove();
             }
 
-            const { images, videos, gifURLs } = getValidMediaElements(tweet);
+            const { images, videos, gifURLs } = getValidMediaElements(tweet, group);
             if (images.length || videos.length || gifURLs.length) createDownloadButton(tweet, group, postId);
         });
     };
